@@ -50,6 +50,23 @@ begin
     raise exception 'recovery was repeated';
   exception when raise_exception then assert sqlerrm = 'streak_not_recoverable'; end;
   assert (select gold=250 from public.players);
+
+  -- Admin-prepared and migrated saves may have an authoritative streak state
+  -- without one historical Daily completion row per day. The matching run and
+  -- reached milestone are sufficient, while the receipt still prevents repeats.
+  update public.streak_states
+  set current_streak=90, best_streak=90,
+      run_id='00000000-0000-4000-8000-000000000004',
+      broken_streak=0, broken_run_id=null, missed_on=null,
+      last_active_on=current_date, updated_at=clock_timestamp()
+  where player_id=auth.uid();
+  insert into public.streak_gifts(id,player_id,run_id,milestone_days,min_rarity,gacha_rolls)
+  values ('00000000-0000-4000-8000-000000000005',auth.uid(),
+    '00000000-0000-4000-8000-000000000004',90,'legendary',3);
+  gift := public.open_streak_gift('00000000-0000-4000-8000-000000000005');
+  assert gift->>'rarity' = 'legendary';
+  assert (gift->>'bonusDraws')::int = 3;
+  assert public.open_streak_gift('00000000-0000-4000-8000-000000000005')=gift;
 end;
 $$;
 rollback;
